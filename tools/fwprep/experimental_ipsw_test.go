@@ -5,6 +5,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,4 +75,65 @@ func TestExperimentalCacheProfileDiagnostic(t *testing.T) {
 	if err != nil || !bytes.Equal(got, header) {
 		t.Fatal("cache changed during diagnosis")
 	}
+}
+
+func TestIOS181CacheProfile(t *testing.T) {
+	dir := t.TempDir()
+	header := make([]byte, 0x68)
+	copy(header, "dyld_v1  arm64e")
+	id, err := hex.DecodeString(ios181CacheUUID)
+	if err != nil { t.Fatal(err) }
+	copy(header[0x58:], id)
+	if err := os.WriteFile(filepath.Join(dir, "dyld_shared_cache_arm64e"), header, 0600); err != nil {
+		t.Fatal(err)
+	}
+	v := &legacyVersion{"18.1", "22B83"}
+	if err := v.checkCacheProfile(dir); err != nil { t.Fatal(err) }
+	for _, other := range []legacyVersion{{"18.0", "22A3354"}, {"18.1", "22B84"}} {
+		if err := other.checkCacheProfile(dir); err == nil { t.Fatal("wrong build accepted") }
+	}
+	old := activePatches
+	defer func() {
+		activePatches = old
+		replaced.Lock()
+		replaced.uuid, replaced.words = "", map[uint64]uint32{}
+		replaced.Unlock()
+	}()
+	selectCodePatches(dir)
+	if len(activePatches) != 2 || activePatches[0].addr != ios181CodePatches[0].addr {
+		t.Fatal("wrong cache patch selection")
+	}
+	// Synthetic mapped cache checks both writes and restoration metadata.
+	const mapAddr = 0x184913000
+	const mapOff = 0x1000
+	const mapSize = 0xA0000
+	const tbl = 0x100
+	b := make([]byte, mapOff+mapSize)
+	copy(b, header)
+	le.PutUint32(b[0x10:], tbl)
+	le.PutUint32(b[0x14:], 1)
+	le.PutUint64(b[tbl:], mapAddr)
+	le.PutUint64(b[tbl+8:], mapSize)
+	le.PutUint64(b[tbl+16:], mapOff)
+	for _, p := range activePatches {
+		off := mapOff + p.addr - mapAddr
+		for i, w := range p.expect { le.PutUint32(b[off+uint64(i*4):], w) }
+	}
+	bad := append([]byte(nil), b...)
+	off := mapOff + activePatches[1].addr - mapAddr
+	le.PutUint32(bad[off:], 0)
+	before := append([]byte(nil), bad...)
+	if _, err := applyCodePatches(bad); err == nil || !bytes.Equal(bad, before) {
+		t.Fatal("unexpected cache mutation on mismatch")
+	}
+	if n, err := applyCodePatches(b); err != nil || n != 2 { t.Fatalf("patch count %d: %v", n, err) }
+	for _, p := range activePatches {
+		for i, w := range p.words {
+			if le.Uint32(b[mapOff+p.addr-mapAddr+uint64(i*4):]) != w { t.Fatal("wrong patch") }
+		}
+	}
+	if err := saveReplaced(dir); err != nil { t.Fatal(err) }
+	if err := saveAppsRestore(dir); err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(filepath.Join(dir, restoreFile))
+	if err != nil || !strings.HasPrefix(string(got), "uuid "+ios181CacheUUID+"\n") { t.Fatal("restore metadata missing") }
 }

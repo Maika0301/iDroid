@@ -152,5 +152,9 @@ func (v *legacyVersion) checkCacheProfile(dir string) error {
 	if !strings.HasPrefix(string(header[:16]), "dyld_v1") {
 		return fmt.Errorf("iOS %s (%s): invalid dyld cache header", v.Version, v.Build)
 	}
-	return fmt.Errorf("iOS %s (%s): no verified experimental cache patch profile for UUID %x", v.Version, v.Build, header[0x58:0x68])
+	id := fmt.Sprintf("%x", header[0x58:0x68])
+	if v.Version == "18.1" && v.Build == "22B83" && id == ios181CacheUUID {
+		return nil
+	}
+	return fmt.Errorf("iOS %s (%s): no verified experimental cache patch profile for UUID %s", v.Version, v.Build, id)
 }
