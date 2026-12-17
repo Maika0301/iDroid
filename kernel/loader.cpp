@@ -731,11 +731,18 @@ void map_shared_cache(const char* guest_dir) {
     map_cache_file(p, false);
   }
   closedir(d);
+  // iOS 18.1's QuartzCore has a different layout; use its saved, UUID-checked
+  // compositor words rather than the hardcoded iOS 27 phone restoration.
+  static constexpr uint8_t kIOS181CacheUUID[] = {
+      0x09, 0x54, 0xd2, 0x10, 0x8b, 0x97, 0x3e, 0xcf,
+      0xa6, 0xac, 0x37, 0x74, 0x87, 0xe7, 0xf3, 0x8f,
+  };
+  const bool ios181Cache = memcmp(g_cache.uuid, kIOS181CacheUUID, sizeof kIOS181CacheUUID) == 0;
   g_cache_metal = needs_metal();
   if (g_cache_metal) {
     // An iPad's QuartzCore is the phone's, at the phone's addresses (restore_metal_compositor
     // looks before it writes). macOS has no CPU-only QuartzCore patches to undo.
-    if (identity::ios()) restore_metal_compositor();
+    if (identity::ios() && !ios181Cache) restore_metal_compositor();
     else if (!identity::mac())
       apply_cache_words(host, gpu::kept_from("backboardd") ? "idroid-restore-apps" : "idroid-restore");
   }
@@ -745,7 +752,7 @@ void map_shared_cache(const char* guest_dir) {
   }
   g_cache_cpu_apps = needs_cpu_apps();
   if (g_cache_cpu_apps) apply_cache_words(host, "idroid-cpu-apps");
-  if (identity::phone()) set_counter_rate();
+  if (identity::phone() && !ios181Cache) set_counter_rate();
   patch_shared_cache_fast_svc();
   make_dynamic_region(guest_dir);
   reserve_pacga_regions();

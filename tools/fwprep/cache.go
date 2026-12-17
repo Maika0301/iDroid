@@ -662,9 +662,23 @@ var macCodePatches = []codePatch{
 	{addr: 0x181E8C00C, expect: []uint32{0x39556108}, words: []uint32{0x52800008}},
 }
 
+// iPhone14,7 iOS 18.1 (22B83), experimental CPU compositor fallback.
+// Addresses and expected entry words checked against the supplied arm64e QuartzCore
+// (image UUID D8E8E86D-85AC-3C90-B2E1-940235ECAA18). No other builds use this list.
+// These are only the first two rendering compatibility patches, not full boot support.
+const ios181CacheUUID = "0954d2108b973ecfa6ac377487e7f38f"
+
+var ios181CodePatches = []codePatch{
+	{addr: 0x184913124, expect: []uint32{0xD503237F, 0xA9BE4FF4, 0xA9017BFD, 0x910043FD},
+		words: []uint32{branch(0x184913124, 0x184B27DC8)}},
+	{addr: 0x1849B1048, expect: []uint32{0xD503237F, 0xA9BE4FF4, 0xA9017BFD, 0x910043FD},
+		words: []uint32{0xD2800000, 0xD65F03C0}},
+}
+
 // The patches of the caches that have their own, by the UUID in the main file's header;
 // every other cache gets codePatches, which fail on a cache they were not made for.
 var patchesByCache = map[string][]codePatch{
+	ios181CacheUUID: ios181CodePatches,
 	"5d2c3c24243038ad87c8de1e45cab89c": watchCodePatches,
 	"c208f2eb29b03d9eba5645fd90e37b16": macCodePatches,
 }
@@ -672,6 +686,7 @@ var patchesByCache = map[string][]codePatch{
 // Caches whose own patches are CPU-only GPU disables that ikernel restores when a GPU is
 // present (via idroid-restore / idroid-restore-apps).
 var restoreForGPUByCache = map[string]bool{
+	ios181CacheUUID: true,
 	"5d2c3c24243038ad87c8de1e45cab89c": true,
 }
 
