@@ -5,6 +5,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/blacktop/go-plist"
@@ -46,5 +49,29 @@ func TestExperimentalPhoneIPSW(t *testing.T) {
 			if (err == nil) != tc.ok { t.Fatalf("unexpected result: %v", err) }
 			if tc.ok && (v.Version != tc.version || fw.systemImage != tc.system) { t.Fatal("wrong profile") }
 		})
+	}
+}
+
+func TestExperimentalCacheProfileDiagnostic(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "dyld_shared_cache_arm64e")
+	v := &legacyVersion{"18.0", "22A3354"}
+	if err := v.checkCacheProfile(dir); err == nil {
+		t.Fatal("missing cache accepted")
+	}
+	header := make([]byte, 0x68)
+	copy(header, "dyld_v1")
+	copy(header[0x58:], []byte{0x12, 0x34})
+	if err := os.WriteFile(p, header, 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := v.checkCacheProfile(dir)
+	if err == nil || !strings.Contains(err.Error(), "18.0 (22A3354)") ||
+		!strings.Contains(err.Error(), "12340000000000000000000000000000") {
+		t.Fatalf("unexpected diagnostic: %v", err)
+	}
+	got, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(got, header) {
+		t.Fatal("cache changed during diagnosis")
 	}
 }

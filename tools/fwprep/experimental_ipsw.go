@@ -135,3 +135,22 @@ func (v *legacyVersion) checkRoot(root string) error {
 	}
 	return nil
 }
+
+// checkCacheProfile prevents fixed-address patches for the standard phone or
+// other device caches from being applied to an unverified experimental cache.
+// The UUID identifies the cache layout; it is not a signature verification.
+func (v *legacyVersion) checkCacheProfile(dir string) error {
+	f, err := os.Open(filepath.Join(dir, "dyld_shared_cache_arm64e"))
+	if err != nil {
+		return fmt.Errorf("iOS %s (%s) shared cache: %w", v.Version, v.Build, err)
+	}
+	defer f.Close()
+	var header [0x68]byte
+	if _, err := io.ReadFull(f, header[:]); err != nil {
+		return fmt.Errorf("iOS %s (%s) cache header: %w", v.Version, v.Build, err)
+	}
+	if !strings.HasPrefix(string(header[:16]), "dyld_v1") {
+		return fmt.Errorf("iOS %s (%s): invalid dyld cache header", v.Version, v.Build)
+	}
+	return fmt.Errorf("iOS %s (%s): no verified experimental cache patch profile for UUID %x", v.Version, v.Build, header[0x58:0x68])
+}

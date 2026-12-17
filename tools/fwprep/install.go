@@ -289,6 +289,11 @@ func install(args []string) error {
 	}
 
 	step("cache")
+	if selected != nil {
+		if err := selected.checkCacheProfile(cacheDir); err != nil {
+			return err
+		}
+	}
 	if err := patchCache(cacheDir); err != nil {
 		return fmt.Errorf("shared cache: %w", err)
 	}
